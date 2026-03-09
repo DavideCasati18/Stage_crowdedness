@@ -1,0 +1,86 @@
+version: "3.8"
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    ports:
+      - "1883:1883"
+    volumes:
+      - mosquitto-data:/mosquitto/data
+      - mosquitto-log:/mosquitto/log
+
+  influxdb:
+    image: influxdb:2.7
+    container_name: influxdb
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin
+      - DOCKER_INFLUXDB_INIT_PASSWORD=crowdednessProject
+      - DOCKER_INFLUXDB_INIT_ORG=university
+      - DOCKER_INFLUXDB_INIT_BUCKET=crowdedness-data
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=crowdedness-token-2024
+
+  telegraf:
+    image: telegraf:1.30
+    container_name: telegraf
+    depends_on:
+      - influxdb
+      - mosquitto
+    volumes:
+      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
+    restart: unless-stopped
+
+  mongodb:
+    image: mongo:7
+    container_name: mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb-data:/data/db
+
+  springboot:
+    build:
+      context: ./demo
+    container_name: springboot
+    ports:
+      - "8080:8080"
+    depends_on:
+      - mongodb
+      - influxdb
+      - mosquitto
+    environment:
+      - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/db_bicocca_crowdedness
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_TOKEN=crowdedness-token-2024
+      - INFLUXDB_ORG=university
+      - INFLUXDB_BUCKET=crowdedness-data
+      - MQTT_BROKER_URL=tcp://mosquitto:1883
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - influxdb
+      - mongodb
+    volumes:
+      - grafana-data:/var/lib/grafana
+    environment:
+      - GF_INSTALL_PLUGINS=grafana-mongodb-datasource
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=crowdednessProject
+    restart: unless-stopped
+
+volumes:
+  mosquitto-data:
+  mosquitto-log:
+  influxdb-data:
+  mongodb-data:
+  grafana-data:
